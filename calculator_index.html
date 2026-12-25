@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simple Calculator</title>
+<meta name="claude:search" content="A simple calculator for adding, subtracting, multiplying and dividing. Tap the buttons or use the keyboard.">
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; justify-content: center; align-items: center;
+         background: radial-gradient(circle at 50% 30%, #4b3f72, #120f24 75%);
+         font-family: "Trebuchet MS", system-ui, sans-serif; perspective: 900px; }
+
+  /* The body of the calculator: stacked shadows make its thick edge */
+  .calculator { width: min(320px, 86vw); padding: 22px; border-radius: 28px;
+                background: linear-gradient(145deg, #ff7a59, #e0447c);
+                transform: rotateX(12deg);
+                box-shadow: inset 0 2px 2px #ffffff88, inset 0 -3px 4px #00000044,
+                            0 14px 0 #8f2450, 0 34px 40px #000000aa; }
+
+  /* A sunken, glowing screen */
+  #screen { box-sizing: border-box; width: 100%; margin-bottom: 20px; padding: 18px 16px;
+            border: 5px solid #2b1b35; border-radius: 14px; background: #b9f5d0; color: #0c3b2a;
+            font: bold 2.2rem "Courier New", monospace; text-align: right;
+            box-shadow: inset 0 6px 12px #00000066; }
+
+  .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 12px; }
+
+  /* Each key has a solid "side" under it */
+  button { --side: #a9a3b8; padding: 15px 0; border: 0; border-radius: 14px; cursor: pointer;
+           background: linear-gradient(#ffffff, #dedae8); color: #2b1b35;
+           font: bold 1.4rem "Trebuchet MS", system-ui, sans-serif;
+           box-shadow: inset 0 2px 1px #ffffff, 0 7px 0 var(--side), 0 11px 10px #00000066;
+           transition: transform 0.08s, box-shadow 0.08s; }
+  button:hover { filter: brightness(1.07); }
+
+  /* Pressing a key pushes it down into its side */
+  button:active, button.pressed { transform: translateY(6px);
+           box-shadow: inset 0 2px 1px #ffffff55, 0 1px 0 var(--side), 0 3px 5px #00000066; }
+
+  .operator { --side: #b86e00; background: linear-gradient(#ffd166, #ffab1f); }
+  .equals   { --side: #0b7a70; background: linear-gradient(#4ff0d8, #17bfae); }
+  .wide { grid-column: span 2; }
+</style>
+</head>
+<body>
+<div class="calculator">
+  <input id="screen" value="0" readonly aria-label="Result">
+  <div class="keys">
+    <button class="wide">C</button>
+    <button>DEL</button>
+    <button class="operator">÷</button>
+
+    <button>7</button><button>8</button><button>9</button><button class="operator">×</button>
+    <button>4</button><button>5</button><button>6</button><button class="operator">-</button>
+    <button>1</button><button>2</button><button>3</button><button class="operator">+</button>
+
+    <button class="wide">0</button>
+    <button>.</button>
+    <button class="equals">=</button>
+  </div>
+</div>
+
+<script>
+const screen = document.getElementById('screen');
+const operators = ['+', '-', '×', '÷'];
+let text = '';          // what the user has typed
+let finished = false;   // true just after pressing =
+
+function press(key) {
+  if (screen.value === 'Error') text = '';
+
+  if (key === 'C') {
+    text = '';
+  } else if (key === 'DEL') {
+    text = text.slice(0, -1);
+  } else if (key === '=') {
+    if (text === '') return;
+    text = calculate(text);
+    finished = true;
+    screen.value = text;
+    return;
+  } else if (operators.includes(key)) {
+    if (text === '' && key !== '-') return;                 // only minus can come first
+    if (text === '-') return;
+    if (operators.includes(text.slice(-1))) text = text.slice(0, -1); // swap operator
+    text += key;
+  } else {
+    if (finished) text = '';                                 // start a new sum
+    const currentNumber = text.split(/[+\-×÷]/).pop();
+    if (key === '.' && currentNumber.includes('.')) return;  // one dot per number
+    text += key;
+  }
+
+  finished = false;
+  screen.value = text || '0';
+}
+
+// Do × and ÷ first, then + and -
+function calculate(sum) {
+  const parts = sum.match(/\d*\.?\d+\.?|[+\-×÷]/g);
+  if (!parts) return 'Error';
+  if (parts[0] === '-') parts.unshift('0');
+  if (operators.includes(parts[parts.length - 1])) parts.pop();
+
+  const list = [Number(parts[0])];
+  for (let i = 1; i < parts.length; i += 2) {
+    const operator = parts[i];
+    const number = Number(parts[i + 1]);
+    if (operator === '×') list.push(list.pop() * number);
+    else if (operator === '÷') list.push(list.pop() / number);
+    else list.push(operator === '+' ? number : -number);
+  }
+
+  const total = list.reduce((a, b) => a + b, 0);
+  if (!Number.isFinite(total)) return 'Error';               // e.g. divide by zero
+  return String(Number(total.toPrecision(12)));              // 0.1 + 0.2 shows 0.3
+}
+
+// Button clicks
+document.querySelectorAll('button').forEach(button => {
+  button.addEventListener('click', () => press(button.textContent));
+});
+
+// Keyboard support
+document.addEventListener('keydown', event => {
+  const names = { '*': '×', '/': '÷', 'Enter': '=', 'Backspace': 'DEL', 'Escape': 'C' };
+  const key = names[event.key] || event.key;
+  if ('0123456789.+-×÷='.includes(key) || key === 'DEL' || key === 'C') {
+    event.preventDefault();
+    press(key);
+    // show the matching button going down
+    const button = [...document.querySelectorAll('button')].find(b => b.textContent === key);
+    button.classList.add('pressed');
+    setTimeout(() => button.classList.remove('pressed'), 120);
+  }
+});
+</script>
+</body>
+</html>
