@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculator in the Void</title>
+<style>
+  body { margin: 0; height: 100vh; height: 100dvh; overflow: hidden; background: #05040c; color: #fff;
+         font-family: "Trebuchet MS", system-ui, sans-serif; touch-action: none; user-select: none; }
+  #space { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #view { position: absolute; inset: 0; perspective: 900px; cursor: grab; }
+  #view:active { cursor: grabbing; }
+  #scene, #scene * { transform-style: preserve-3d; }
+  #scene { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+
+  /* Every flat surface is centred on the middle of the room, then moved into place */
+  .flat { position: absolute; box-sizing: border-box; backface-visibility: hidden; }
+  .calc { width: 380px; height: 560px; left: -190px; top: -280px; border: 0; }
+  .calc-back { width: 320px; height: 480px; left: -160px; top: -235px; border-radius: 28px;
+               background: linear-gradient(145deg, #e0447c, #8f2450);
+               display: flex; align-items: center; justify-content: center; font-size: 2rem; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 12px; display: flex; gap: 10px;
+         justify-content: center; align-items: center; flex-wrap: wrap; font-size: 0.9rem; }
+  .bar a, .bar button { font: inherit; color: #fff; background: #2a2540; border: 0; border-radius: 20px;
+                        padding: 10px 16px; text-decoration: none; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="space"></canvas>
+<div id="view">
+  <div id="scene">
+    <!-- your calculator: the real index.html, so it still works -->
+    <iframe class="flat calc" src="index.html#room" title="Calculator"></iframe>
+    <div class="flat calc-back" style="transform: translateZ(-1px) rotateY(180deg)">CALC</div>
+  </div>
+</div>
+
+<div class="bar">
+  <span>Drag to look around · scroll or pinch to zoom</span>
+  <button id="reset">Reset view</button>
+  <a href="index.html">Back to calculator</a>
+</div>
+
+<script>
+const view = document.getElementById('view');
+const scene = document.getElementById('scene');
+const start = { turn: -20, tilt: -15, distance: -500 };
+let camera = { ...start };
+
+const limit = (value, low, high) => Math.min(high, Math.max(low, value));
+
+// Move the whole room to match the camera
+function draw() {
+  camera.tilt = limit(camera.tilt, -80, 80);
+  camera.distance = limit(camera.distance, -900, -300);
+  const fit = Math.min(1, innerWidth / 450, innerHeight / 750); // shrink on small screens
+  scene.style.transform =
+    `scale3d(${fit}, ${fit}, ${fit}) translateZ(${camera.distance}px) ` +
+    `rotateX(${camera.tilt}deg) rotateY(${camera.turn}deg)`;
+  drawSpace();
+}
+
+// ---------- The void: soft clouds of light and tiny specks, drawn on a canvas ----------
+const canvas = document.getElementById('space');
+const pen = canvas.getContext('2d');
+const random = (size) => (Math.random() - 0.5) * size;
+const point = (size) => ({ x: random(size), y: random(size), z: random(size) });
+
+const specks = Array.from({ length: 250 }, () => ({ ...point(2600), r: Math.random() * 2 + 0.6 }));
+const colours = ['124, 77, 255', '224, 68, 124', '23, 191, 174'];
+const clouds = Array.from({ length: 14 }, (_, i) => ({ ...point(2200), r: 350 + Math.random() * 350, c: colours[i % 3] }));
+// Edit this list to float your own calculations
+const sums = [
+  '7 × 8 = 56', '12 + 30 = 42', '144 ÷ 12 = 12', '100 − 1 = 99', '9 × 9 = 81', '2 + 3 × 4 = 14',
+  'a² + b² = c²', 'E = mc²', 'e^(iπ) + 1 = 0', 'π ≈ 3.14159', 'A = πr²', '(a+b)² = a² + 2ab + b²',
+  '∫ 2x dx = x² + C', 'd/dx sin x = cos x', 'sin²θ + cos²θ = 1', 'Σn = n(n+1)/2',
+  'x = (−b ± √(b² − 4ac)) / 2a', 'log₁₀ 1000 = 3', '5! = 120', '√2 ≈ 1.41421',
+  '+', '−', '×', '÷', '=', '∑', '∫', 'π', '√', '∞'
+];
+const tints = ['#c9b8ff', '#ff9cc4', '#7ff0e0', '#ffd166', '#ffffff'];
+const words = Array.from({ length: 170 }, (_, i) => {
+  let p;
+  do p = point(2400); while (Math.hypot(p.x, p.y, p.z) < 450); // keep a clear space around the calculator
+  return { ...p, text: sums[i % sums.length], size: 24 + Math.random() * 22, colour: tints[i % tints.length] };
+});
+let drift = 0; // slowly turns the void, not the calculator
+
+// Turn a point in space into a position on the screen, using the same camera as the calculator
+function project(p, fit) {
+  const turn = (camera.turn + drift) * Math.PI / 180, tilt = camera.tilt * Math.PI / 180;
+  const x = p.x * Math.cos(turn) + p.z * Math.sin(turn);
+  const z1 = p.z * Math.cos(turn) - p.x * Math.sin(turn);
+  const y = p.y * Math.cos(tilt) - z1 * Math.sin(tilt);
+  const z = p.y * Math.sin(tilt) + z1 * Math.cos(tilt) + camera.distance;
+  if (z > 800) return null; // behind the viewer
+  const scale = 900 / (900 - z);
+  return { x: innerWidth / 2 + x * scale * fit, y: innerHeight / 2 + y * scale * fit, scale: scale * fit };
+}
+
+function drawSpace() {
+  if (canvas.width !== innerWidth || canvas.height !== innerHeight) {
+    canvas.width = innerWidth;
+    canvas.height = innerHeight;
+  }
+  const fit = Math.min(1, innerWidth / 450, innerHeight / 750);
+  pen.clearRect(0, 0, canvas.width, canvas.height);
+
+  for (const cloud of clouds) {
+    const s = project(cloud, fit);
+    if (!s) continue;
+    const radius = cloud.r * s.scale;
+    const glow = pen.createRadialGradient(s.x, s.y, 0, s.x, s.y, radius);
+    glow.addColorStop(0, `rgba(${cloud.c}, 0.16)`);
+    glow.addColorStop(1, `rgba(${cloud.c}, 0)`);
+    pen.fillStyle = glow;
+    pen.fillRect(s.x - radius, s.y - radius, radius * 2, radius * 2);
+  }
+
+  pen.fillStyle = '#fff';
+  for (const speck of specks) {
+    const s = project(speck, fit);
+    if (!s) continue;
+    pen.globalAlpha = Math.min(1, s.scale);
+    pen.beginPath();
+    pen.arc(s.x, s.y, Math.min(3, speck.r * s.scale), 0, Math.PI * 2);
+    pen.fill();
+  }
+
+  // the calculations: nearer ones are bigger and brighter
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
+  for (const word of words) {
+    const s = project(word, fit);
+    if (!s || s.scale > 2.2 * fit) continue; // skip any that are right against the viewer
+    pen.globalAlpha = Math.max(0.12, Math.min(0.9, s.scale / fit - 0.15));
+    pen.fillStyle = word.colour;
+    pen.font = `${word.size * s.scale}px "Courier New", monospace`;
+    pen.fillText(word.text, s.x, s.y);
+  }
+  pen.globalAlpha = 1;
+}
+
+const fingers = new Map();
+view.addEventListener('pointerdown', e => {
+  view.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+});
+view.addEventListener('pointermove', e => {
+  const before = fingers.get(e.pointerId);
+  if (!before) return;
+  const now = { x: e.clientX, y: e.clientY };
+  const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
+  if (other) { // two fingers: pinch to zoom
+    camera.distance += Math.hypot(now.x - other.x, now.y - other.y)
+                     - Math.hypot(before.x - other.x, before.y - other.y);
+  } else {     // one finger or mouse: look around
+    camera.turn += (now.x - before.x) * 0.4;
+    camera.tilt -= (now.y - before.y) * 0.2;
+  }
+  fingers.set(e.pointerId, now);
+  draw();
+});
+for (const type of ['pointerup', 'pointercancel'])
+  view.addEventListener(type, e => fingers.delete(e.pointerId));
+
+view.addEventListener('wheel', e => { camera.distance -= e.deltaY * 0.5; draw(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') camera.turn -= 10;
+  if (e.key === 'ArrowRight') camera.turn += 10;
+  if (e.key === 'ArrowUp') camera.tilt -= 5;
+  if (e.key === 'ArrowDown') camera.tilt += 5;
+  draw();
+});
+document.getElementById('reset').addEventListener('click', () => { camera = { ...start }; draw(); });
+addEventListener('resize', draw);
+draw();
+
+// Gentle drifting, switched off for people who prefer less motion
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  requestAnimationFrame(function animate() {
+    drift += 0.03;
+    drawSpace();
+    requestAnimationFrame(animate);
+  });
+}
+</script>
+</body>
+</html>
